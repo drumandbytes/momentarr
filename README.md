@@ -15,8 +15,8 @@ extratorrent.st), in a 2 GiB container VM:
 
 | | Without momentarr | With momentarr |
 | --- | --- | --- |
-| Repeat request to an already-solved site | 6–11 s (Byparr), 12–13 s (FlareSolverr): a full browser solve every time | **~0.1 s** median (max 0.22 s), plain HTTP, no browser |
-| Several unsolved sites at once | one browser per request, all at the same time | **one browser at a time**; 3 of 3 succeeded, solved in turn |
+| Repeat request to an already-solved site | 6–11 s (Byparr), 12–13 s (FlareSolverr): a full browser solve every time | ~0.1 s median (max 0.22 s), plain HTTP, no browser |
+| Several unsolved sites at once | one browser per request, all at the same time | one browser at a time; 3 of 3 succeeded, solved in turn |
 | Memory between solves | a browser spike (~0.9–1.1 GiB) on every request | the solver idles; momentarr itself uses ~6 MiB |
 
 The cached path never reaches the solver, so the ~0.1 s holds whichever solver you run behind it.
@@ -41,8 +41,7 @@ Queue time counts against the request's `maxTimeout`, the same as a busy FlareSo
 request timeout high enough to cover a solve plus whatever is ahead of it (120 s covers about eight
 unsolved sites at once).
 
-Because it only needs the FlareSolverr API, momentarr isn't tied to any solver. When a better one
-appears, swap `BACKEND_URL` and keep the cache and the queue.
+It only needs the FlareSolverr API, so a better solver later means changing `BACKEND_URL`; the cache and queue stay.
 
 ### When it doesn't help
 
