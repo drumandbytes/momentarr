@@ -15,7 +15,7 @@ extratorrent.st), in a 2 GiB container VM:
 
 | | Without momentarr | With momentarr |
 | --- | --- | --- |
-| Repeat request to an already-solved site | 6–11 s (Byparr), 12–13 s (FlareSolverr): a full browser solve every time | ~0.1 s median (max 0.22 s), plain HTTP, no browser |
+| Repeat request to an already-solved site | 6–11 s (Byparr), 12–13 s (FlareSolverr): a full browser solve every time. A live Byparr behind momentarr over 72 h in November: median 9.5 s, often 10–20 s when solves queue | ~0.1 s median (max 0.22 s), plain HTTP, no browser |
 | Several unsolved sites at once | one browser per request, all at the same time | one browser at a time; 3 of 3 succeeded, solved in turn |
 | Memory between solves | a browser spike (~0.9–1.1 GiB) on every request | the solver idles; momentarr itself uses ~6 MiB |
 
