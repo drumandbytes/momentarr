@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/drumandbytes/momentarr/compare/v1.0.2...v1.1.0) (2026-12-29)
+
+
+### Features
+
+* log the age of reused and rejected clearances ([b81d97e](https://github.com/drumandbytes/momentarr/commit/b81d97e6944098fcd1c9e606302fe74643f15471))
+
+
+### Bug Fixes
+
+* skip the cache for requests with a proxy or session ([7b0435d](https://github.com/drumandbytes/momentarr/commit/7b0435d756d3f6d426addef0b03b8d94a0750949))
+
 ## [1.0.2](https://github.com/drumandbytes/momentarr/compare/v1.0.1...v1.0.2) (2026-09-27)
 
 
