@@ -38,30 +38,22 @@ func New(dir string, ttlHours int) (*Store, error) {
 	return &Store{dir: dir, ttl: time.Duration(ttlHours) * time.Hour}, nil
 }
 
-func (s *Store) pathFor(rawURL, session string) string {
-	sum := sha256.Sum256([]byte(keyOf(rawURL, session)))
+func (s *Store) pathFor(rawURL string) string {
+	sum := sha256.Sum256([]byte("domain:" + hostOf(rawURL)))
 	return filepath.Join(s.dir, hex.EncodeToString(sum[:])+".json")
 }
 
-func keyOf(rawURL, session string) string {
-	key := session
-	if key == "" {
-		u, err := url.Parse(rawURL)
-		key = rawURL
-		if err == nil && u.Host != "" {
-			key = u.Hostname()
-		}
-		key = "domain:" + key
-	} else {
-		key = "session:" + key
+func hostOf(rawURL string) string {
+	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
+		return u.Hostname()
 	}
-	return key
+	return rawURL
 }
 
-func (s *Store) Get(rawURL, session string) *Entry {
+func (s *Store) Get(rawURL string) *Entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	path := s.pathFor(rawURL, session)
+	path := s.pathFor(rawURL)
 	b, err := os.ReadFile(path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -76,7 +68,7 @@ func (s *Store) Get(rawURL, session string) *Entry {
 		return nil
 	}
 	if time.Since(e.SavedAt) > s.ttl || expired(e.Cookies) {
-		slog.Debug("cookie cache entry expired", "key", keyOf(rawURL, session), "saved", e.SavedAt)
+		slog.Debug("cookie cache entry expired", "host", hostOf(rawURL), "saved", e.SavedAt)
 		_ = os.Remove(path)
 		return nil
 	}
@@ -95,24 +87,18 @@ func expired(cookies []model.Cookie) bool {
 	return false
 }
 
-func (s *Store) Delete(rawURL, session string) {
+func (s *Store) Delete(rawURL string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_ = os.Remove(s.pathFor(rawURL, session))
+	_ = os.Remove(s.pathFor(rawURL))
 }
 
-func (s *Store) Put(rawURL, session string, cookies []model.Cookie, ua string) error {
+func (s *Store) Put(rawURL string, cookies []model.Cookie, ua string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := json.Marshal(Entry{Cookies: cookies, UserAgent: ua, SavedAt: time.Now()})
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.pathFor(rawURL, session), b, 0o600)
-}
-
-func (s *Store) DeleteSession(session string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return os.Remove(s.pathFor("", session))
+	return os.WriteFile(s.pathFor(rawURL), b, 0o600)
 }

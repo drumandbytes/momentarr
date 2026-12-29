@@ -143,6 +143,28 @@ func TestQueueWaitCountsAgainstTimeout(t *testing.T) {
 	<-done
 }
 
+func TestProxyAndSessionRequestsSkipCache(t *testing.T) {
+	for name, tc := range map[string]struct {
+		extra string
+		calls int32
+	}{
+		"proxy":       {`"proxy":{"url":"http://proxy.example:3128"}`, 3},
+		"session":     {`"session":"s1"`, 3},
+		"empty proxy": {`"proxy":{}`, 1}, // what Prowlarr sends without a proxy
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _, calls, site := setup(t, 0)
+			solve(t, srv, get(site, 5000))
+			for range 2 {
+				solve(t, srv, fmt.Sprintf(`{"cmd":"request.get","url":%q,%s}`, site, tc.extra))
+			}
+			if calls.Load() != tc.calls {
+				t.Fatalf("backend calls = %d, want %d", calls.Load(), tc.calls)
+			}
+		})
+	}
+}
+
 func TestNonRequestCommandsPassThrough(t *testing.T) {
 	srv, _, calls, _ := setup(t, 0)
 	solve(t, srv, `{"cmd":"sessions.list"}`)
