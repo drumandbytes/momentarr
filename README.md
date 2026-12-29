@@ -45,9 +45,13 @@ It only needs the FlareSolverr API, so a better solver later means changing `BAC
 
 ### When it doesn't help
 
-Some sites bind the clearance to the solving browser's TLS fingerprint, not just its IP and user
-agent. A plain HTTP replay gets challenged there, so momentarr drops the cookie and solves again every
-time: correct, but no faster than the solver alone. You still get the queue.
+Sites decide how long a clearance lasts, and Cloudflare's default is 30 minutes. If you ask for a site
+less often than that, every request finds an expired clearance and momentarr solves again: correct,
+but no faster than the solver alone. You still get the queue. The `age` in the log lines shows how old
+a clearance was when the site accepted or rejected it.
+
+A site can also bind the clearance to the solving browser's TLS fingerprint, in which case even a
+fresh one is rejected.
 
 It must share the solver's egress IP. In Kubernetes, run both as containers in the same pod as the
 consumer (e.g. behind a VPN sidecar).
@@ -60,7 +64,7 @@ consumer (e.g. behind a VPN sidecar).
 | `BACKEND_URL` | `http://127.0.0.1:8192` | The real solver |
 | `BACKEND_CONCURRENCY` | `1` | Solver requests in flight |
 | `COOKIE_DIR` | `/tmp/momentarr-cookies` | Clearance cache |
-| `COOKIE_TTL_HOURS` | `720` | Upper bound; the cookie's own expiry wins if sooner. Sites set `cf_clearance` from 30 minutes (Cloudflare's default) up to a year (1337x); a revoked one is dropped as soon as the site challenges it |
+| `COOKIE_TTL_HOURS` | `720` | Upper bound; the cookie's own expiry wins if sooner. A site can stop accepting a clearance well before the cookie's stated expiry; it is dropped as soon as the site challenges it |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 ## Logs
@@ -68,15 +72,16 @@ consumer (e.g. behind a VPN sidecar).
 The output is logfmt on stderr.
 
 - `info` logs one line per request, saying whether it was served from cache, solved by the backend or
-  passed through, with timings. Every 15 minutes it adds a `heartbeat` line with counters (cache hits,
-  rejected clearances, solves, failures, queue timeouts).
-- `warn` covers sites rejecting a clearance, queue timeouts, cache I/O and unparseable backend replies.
+  passed through, with timings and the age of a reused or rejected clearance. Every 15 minutes it adds
+  a `heartbeat` line with counters (cache hits, rejected clearances, solves, failures, queue timeouts).
+- `warn` covers failed solves, queue timeouts, cache I/O and unparseable backend replies.
 - `error` means the backend is unreachable or a forward failed. Backend reachability is logged when it
   changes, not on every beat.
 - `debug` traces each request step by step.
 
-Not cached: requests with `returnScreenshot`, and hosts whose solve returned no cookies. `sessions.*`
-commands are passed through, through the same queue.
+Not cached: requests with `returnScreenshot`, a `proxy` or a `session`, and hosts whose solve returned
+no cookies. A session can have its own proxy, set when it was created, and the solver already keeps its
+browser and cookies. `sessions.*` commands are passed through. All of these use the same queue.
 
 ## Run
 
