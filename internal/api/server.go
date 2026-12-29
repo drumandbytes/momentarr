@@ -89,9 +89,9 @@ func (s *Server) v1(w http.ResponseWriter, r *http.Request) {
 
 	cacheable := cacheableRequest(req)
 	if cacheable {
-		if sol, ok := s.fromCache(ctx, log, req); ok {
+		if sol, age, ok := s.fromCache(ctx, log, req); ok {
 			s.stats.hits.Add(1)
-			log.Info("served from cached clearance", "status", sol.Status, "took", since(start))
+			log.Info("served from cached clearance", "status", sol.Status, "age", age, "took", since(start))
 			s.succeed(w, start, sol)
 			return
 		}
@@ -112,9 +112,9 @@ func (s *Server) v1(w http.ResponseWriter, r *http.Request) {
 
 	// Whoever held the slot may have just solved this host.
 	if cacheable {
-		if sol, ok := s.fromCache(ctx, log, req); ok {
+		if sol, age, ok := s.fromCache(ctx, log, req); ok {
 			s.stats.hits.Add(1)
-			log.Info("served from cached clearance", "status", sol.Status, "queued", waited, "took", since(start))
+			log.Info("served from cached clearance", "status", sol.Status, "age", age, "queued", waited, "took", since(start))
 			s.succeed(w, start, sol)
 			return
 		}
@@ -203,14 +203,16 @@ func (s *Server) remember(log *slog.Logger, req model.V1Request, resp backendRes
 
 // fromCache replays a cached clearance over plain HTTP. cf_clearance is bound
 // to IP and user agent, not to the browser, so this works until it expires;
-// a challenge back means it has, and the entry is dropped.
-func (s *Server) fromCache(ctx context.Context, log *slog.Logger, req model.V1Request) (*model.Solution, bool) {
+// a challenge back means it has, and the entry is dropped. The duration is the
+// clearance's age.
+func (s *Server) fromCache(ctx context.Context, log *slog.Logger, req model.V1Request) (*model.Solution, time.Duration, bool) {
 	entry := s.cache.Get(req.URL)
 	if entry == nil {
 		log.Debug("no cached clearance")
-		return nil, false
+		return nil, 0, false
 	}
-	log.Debug("trying cached clearance", "cookies", len(entry.Cookies))
+	age := since(entry.SavedAt)
+	log.Debug("trying cached clearance", "cookies", len(entry.Cookies), "age", age)
 	cookies := append(append([]model.Cookie{}, entry.Cookies...), req.Cookies...)
 	method, body := "GET", io.Reader(nil)
 	if req.Cmd == "request.post" {
@@ -218,7 +220,7 @@ func (s *Server) fromCache(ctx context.Context, log *slog.Logger, req model.V1Re
 	}
 	r, err := http.NewRequestWithContext(ctx, method, req.URL, body)
 	if err != nil {
-		return nil, false
+		return nil, 0, false
 	}
 	r.Header.Set("User-Agent", entry.UserAgent)
 	r.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
@@ -235,19 +237,19 @@ func (s *Server) fromCache(ctx context.Context, log *slog.Logger, req model.V1Re
 	resp, err := s.client.Do(r)
 	if err != nil {
 		log.Warn("cached-clearance fetch failed, falling back to backend", "err", err)
-		return nil, false
+		return nil, 0, false
 	}
 	defer func() { _ = resp.Body.Close() }()
 	page, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
 		log.Warn("cached-clearance fetch failed reading body, falling back to backend", "err", err)
-		return nil, false
+		return nil, 0, false
 	}
 	if challenged(resp, page) {
 		s.stats.rejected.Add(1)
-		log.Info("cached clearance rejected by site, re-solving", "status", resp.StatusCode)
+		log.Info("cached clearance rejected by site, re-solving", "status", resp.StatusCode, "age", age)
 		s.cache.Delete(req.URL)
-		return nil, false
+		return nil, 0, false
 	}
 
 	for _, c := range resp.Cookies() {
@@ -267,7 +269,7 @@ func (s *Server) fromCache(ctx context.Context, log *slog.Logger, req model.V1Re
 	if !req.ReturnOnlyCookies {
 		sol.Response = string(page)
 	}
-	return sol, true
+	return sol, age, true
 }
 
 var challengeMarkers = [][]byte{
