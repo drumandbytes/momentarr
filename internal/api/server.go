@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -146,17 +144,18 @@ func (s *Server) v1(w http.ResponseWriter, r *http.Request) {
 		s.stats.failures.Add(1)
 		log.Warn("backend could not solve", "code", code, "message", resp.Message, "queued", waited, "took", since(start))
 	}
-	if req.Cmd == "sessions.destroy" {
-		if err := s.cache.DeleteSession(req.Session); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			log.Warn("could not drop session cookies", "session", req.Session, "err", err)
-		}
-	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_, _ = w.Write(out)
 }
 
+// cacheableRequest excludes anything that might leave through a proxy, since a
+// replay goes out from our own IP. A session's proxy is set when it is created,
+// so we can't see it here. Prowlarr always sends a proxy object, usually empty.
 func cacheableRequest(req model.V1Request) bool {
+	if req.Session != "" || req.Proxy != nil && req.Proxy.URL != "" {
+		return false
+	}
 	if req.Cmd != "request.get" && req.Cmd != "request.post" || req.ReturnScreenshot {
 		return false
 	}
@@ -195,7 +194,7 @@ func (s *Server) remember(log *slog.Logger, req model.V1Request, resp backendRes
 		log.Debug("nothing to cache: solve returned no cookies or user agent")
 		return
 	}
-	if err := s.cache.Put(req.URL, req.Session, resp.Solution.Cookies, resp.Solution.UserAgent); err != nil {
+	if err := s.cache.Put(req.URL, resp.Solution.Cookies, resp.Solution.UserAgent); err != nil {
 		log.Warn("could not cache clearance; next request will solve again", "err", err)
 		return
 	}
@@ -206,7 +205,7 @@ func (s *Server) remember(log *slog.Logger, req model.V1Request, resp backendRes
 // to IP and user agent, not to the browser, so this works until it expires;
 // a challenge back means it has, and the entry is dropped.
 func (s *Server) fromCache(ctx context.Context, log *slog.Logger, req model.V1Request) (*model.Solution, bool) {
-	entry := s.cache.Get(req.URL, req.Session)
+	entry := s.cache.Get(req.URL)
 	if entry == nil {
 		log.Debug("no cached clearance")
 		return nil, false
@@ -247,7 +246,7 @@ func (s *Server) fromCache(ctx context.Context, log *slog.Logger, req model.V1Re
 	if challenged(resp, page) {
 		s.stats.rejected.Add(1)
 		log.Info("cached clearance rejected by site, re-solving", "status", resp.StatusCode)
-		s.cache.Delete(req.URL, req.Session)
+		s.cache.Delete(req.URL)
 		return nil, false
 	}
 
